@@ -33,6 +33,13 @@ class UserModelAndAuthTests(TestCase):
         self.assertTrue(user.avatar)
         self.assertTrue("_auth_user_id" in self.client.session)
 
+        self.client.logout()
+        relogin_resp = self.client.post(
+            reverse("users:login"),
+            {"email": "alex@example.com", "password": "secretpassword"},
+        )
+        self.assertRedirects(relogin_resp, reverse("projects:list"))
+
     def test_login_valid_and_invalid_credentials(self):
         User.objects.create_user(
             email="user@example.com",
@@ -70,7 +77,6 @@ class UserModelAndAuthTests(TestCase):
         )
         self.client.force_login(user2)
 
-        # Same number written with 8 instead of +7 must fail uniqueness
         dup_resp = self.client.post(
             reverse("users:edit_profile"),
             {
@@ -84,7 +90,6 @@ class UserModelAndAuthTests(TestCase):
         self.assertEqual(dup_resp.status_code, 200)
         self.assertIn("phone", dup_resp.context["form"].errors)
 
-        # Invalid GitHub URL must fail
         bad_git_resp = self.client.post(
             reverse("users:edit_profile"),
             {
@@ -98,7 +103,6 @@ class UserModelAndAuthTests(TestCase):
         self.assertEqual(bad_git_resp.status_code, 200)
         self.assertIn("github_url", bad_git_resp.context["form"].errors)
 
-        # Valid 8... phone normalizes to +7...
         ok_resp = self.client.post(
             reverse("users:edit_profile"),
             {

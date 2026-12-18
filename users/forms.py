@@ -1,5 +1,9 @@
 from django import forms
 
+from team_finder.constants import (
+    MAX_LENGTH_USER_PHONE,
+    USER_PASSWORD_MIN_LENGTH,
+)
 from team_finder.validators import validate_github_url
 
 from .models import User
@@ -12,31 +16,18 @@ class RegisterForm(forms.ModelForm):
     password = forms.CharField(
         label="Пароль",
         widget=forms.PasswordInput,
-        min_length=4,
+        min_length=USER_PASSWORD_MIN_LENGTH,
     )
 
     class Meta:
         model = User
-        fields = ("name", "surname", "email", "password")
-        labels = {
-            "name": "Имя",
-            "surname": "Фамилия",
-            "email": "Email",
-        }
+        fields = ("name", "surname", "email")
 
     def clean_email(self) -> str:
         email = self.cleaned_data["email"].strip().lower()
         if User.objects.filter(email__iexact=email).exists():
             raise forms.ValidationError("Пользователь с таким email уже существует.")
         return email
-
-    def save(self, commit: bool = True) -> User:
-        return User.objects.create_user(
-            email=self.cleaned_data["email"],
-            password=self.cleaned_data["password"],
-            name=self.cleaned_data["name"].strip(),
-            surname=self.cleaned_data["surname"].strip(),
-        )
 
 
 class LoginForm(forms.Form):
@@ -49,7 +40,7 @@ class LoginForm(forms.Form):
 class EditProfileForm(forms.ModelForm):
     """Profile editing form for the current user."""
 
-    phone = forms.CharField(label="Телефон", max_length=12, required=True)
+    phone = forms.CharField(label="Телефон", max_length=MAX_LENGTH_USER_PHONE, required=True)
     avatar = forms.ImageField(
         label="Аватар",
         required=False,
@@ -59,12 +50,6 @@ class EditProfileForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ("name", "surname", "avatar", "about", "phone", "github_url")
-        labels = {
-            "name": "Имя",
-            "surname": "Фамилия",
-            "about": "О себе",
-            "github_url": "Ссылка на GitHub",
-        }
 
     def clean_phone(self) -> str:
         normalized = normalize_and_validate_phone(self.cleaned_data.get("phone", ""))

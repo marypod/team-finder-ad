@@ -98,7 +98,7 @@ class ProjectAndSkillTests(TestCase):
         anon_resp = self.client.post(
             reverse("projects:toggle_participate", args=[project.id])
         )
-        self.assertEqual(anon_resp.status_code, 401)
+        self.assertEqual(anon_resp.status_code, 302)
 
         self.client.force_login(self.other)
         join_resp = self.client.post(

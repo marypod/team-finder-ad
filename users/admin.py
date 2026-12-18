@@ -11,7 +11,7 @@ class UserAdmin(BaseUserAdmin):
     list_display = ("id", "email", "name", "surname", "phone", "is_staff", "is_active")
     list_filter = ("is_staff", "is_superuser", "is_active")
     search_fields = ("email", "name", "surname", "phone")
-    ordering = ("-id",)
+    ordering = ("surname", "name", "email")
 
     fieldsets = (
         (None, {"fields": ("email", "password")}),

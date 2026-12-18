@@ -6,18 +6,7 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from PIL import Image, ImageDraw, ImageFont
 
-AVATAR_COLORS = (
-    "#4A6FA5",
-    "#5A7D6C",
-    "#7B6888",
-    "#9B6B5C",
-    "#3E7882",
-    "#6E6A5E",
-    "#52657A",
-    "#8C5E74",
-    "#5E7450",
-    "#686B8C",
-)
+from team_finder.constants import AVATAR_COLORS, AVATAR_LETTER_SIZE, AVATAR_SIZE
 
 
 def _load_avatar_font(size: int) -> ImageFont.ImageFont:
@@ -41,16 +30,15 @@ def generate_avatar_file(name: str, email: str = "") -> ContentFile:
     letter = source[0].upper() if source else "U"
     bg_color = random.choice(AVATAR_COLORS)
 
-    size = 256
-    image = Image.new("RGB", (size, size), color=bg_color)
+    image = Image.new("RGB", (AVATAR_SIZE, AVATAR_SIZE), color=bg_color)
     draw = ImageDraw.Draw(image)
-    font = _load_avatar_font(128)
+    font = _load_avatar_font(AVATAR_LETTER_SIZE)
 
     bbox = draw.textbbox((0, 0), letter, font=font)
     text_width = bbox[2] - bbox[0]
     text_height = bbox[3] - bbox[1]
-    x = (size - text_width) / 2 - bbox[0]
-    y = (size - text_height) / 2 - bbox[1]
+    x = (AVATAR_SIZE - text_width) / 2 - bbox[0]
+    y = (AVATAR_SIZE - text_height) / 2 - bbox[1]
 
     draw.text((x, y), letter, fill="#FFFFFF", font=font)
 

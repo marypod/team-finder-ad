@@ -5,6 +5,13 @@ from django.contrib.auth.models import (
 )
 from django.db import models
 
+from team_finder.constants import (
+    MAX_LENGTH_USER_ABOUT,
+    MAX_LENGTH_USER_NAME,
+    MAX_LENGTH_USER_PHONE,
+    MAX_LENGTH_USER_SURNAME,
+)
+
 from .utils import generate_avatar_file
 
 
@@ -39,18 +46,23 @@ class User(AbstractBaseUser, PermissionsMixin):
     """Platform user identified by email."""
 
     email = models.EmailField("Email", unique=True)
-    name = models.CharField("Имя", max_length=124)
-    surname = models.CharField("Фамилия", max_length=124)
+    name = models.CharField("Имя", max_length=MAX_LENGTH_USER_NAME)
+    surname = models.CharField("Фамилия", max_length=MAX_LENGTH_USER_SURNAME)
     avatar = models.ImageField("Аватар", upload_to="avatars/")
     phone = models.CharField(
         "Телефон",
-        max_length=12,
+        max_length=MAX_LENGTH_USER_PHONE,
         unique=True,
         null=True,
         blank=True,
     )
     github_url = models.URLField("Ссылка на GitHub", blank=True, default="")
-    about = models.TextField("О себе", max_length=256, blank=True, default="")
+    about = models.TextField(
+        "О себе",
+        max_length=MAX_LENGTH_USER_ABOUT,
+        blank=True,
+        default="",
+    )
     is_active = models.BooleanField("Активен", default=True)
     is_staff = models.BooleanField("Администратор", default=False)
 
@@ -62,7 +74,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     class Meta:
         verbose_name = "Пользователь"
         verbose_name_plural = "Пользователи"
-        ordering = ["-id"]
+        ordering = ["surname", "name", "email"]
 
     def save(self, *args, **kwargs):
         if not self.avatar:

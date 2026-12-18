@@ -1,16 +1,21 @@
 import json
+from http import HTTPStatus
 from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
-from django.core.paginator import Paginator
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
+from team_finder.constants import (
+    MAX_LENGTH_SKILL_NAME,
+    PROJECTS_PER_PAGE,
+    SKILLS_AUTOCOMPLETE_LIMIT,
+)
+from team_finder.pagination import paginate_queryset
+
 from .forms import ProjectForm
 from .models import Project, Skill
-
-PROJECTS_PER_PAGE = 12
 
 
 def _parse_payload(request) -> dict:
@@ -28,17 +33,14 @@ def _parse_payload(request) -> dict:
 def project_list(request):
     """Display paginated project list with optional skill filtering."""
     active_skill = request.GET.get("skill", "").strip()
-    projects = (
-        Project.objects.select_related("owner")
-        .prefetch_related("participants", "skills")
-        .order_by("-created_at", "-id")
+    projects = Project.objects.select_related("owner").prefetch_related(
+        "participants", "skills"
     )
     if active_skill:
         projects = projects.filter(skills__name=active_skill).distinct()
 
-    all_skills = Skill.objects.order_by("name").values_list("name", flat=True)
-    paginator = Paginator(projects, PROJECTS_PER_PAGE)
-    page_obj = paginator.get_page(request.GET.get("page"))
+    all_skills = Skill.objects.values_list("name", flat=True)
+    page_obj = paginate_queryset(projects, request.GET.get("page"), PROJECTS_PER_PAGE)
     query_prefix = f"{urlencode({'skill': active_skill})}&" if active_skill else ""
 
     return render(
@@ -69,7 +71,7 @@ def project_detail(request, project_id: int):
 def project_create(request):
     """Create a new project and add the author as a participant."""
     form = ProjectForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    if form.is_valid():
         project = form.save(commit=False)
         project.owner = request.user
         project.save()
@@ -85,13 +87,13 @@ def project_create(request):
 
 @login_required
 def project_edit(request, project_id: int):
-    """Edit an existing project (owner or staff only)."""
+    """Edit an existing project (owner only)."""
     project = get_object_or_404(Project, id=project_id)
-    if project.owner != request.user and not request.user.is_staff:
+    if project.owner != request.user:
         return HttpResponseForbidden("Недостаточно прав для редактирования проекта.")
 
     form = ProjectForm(request.POST or None, instance=project)
-    if request.method == "POST" and form.is_valid():
+    if form.is_valid():
         form.save()
         return redirect("projects:detail", project_id=project.id)
 
@@ -102,22 +104,23 @@ def project_edit(request, project_id: int):
     )
 
 
+@login_required
 @require_POST
 def project_complete(request, project_id: int):
     """Close an open project if requested by its owner."""
-    if not request.user.is_authenticated:
-        return JsonResponse(
-            {"status": "error", "detail": "Требуется авторизация."}, status=401
-        )
-
     project = get_object_or_404(Project, id=project_id)
     if project.owner != request.user:
         return JsonResponse(
-            {"status": "error", "detail": "Доступ запрещён."}, status=403
+            {
+                "status": "error",
+                "detail": "Закрыть проект может только его автор.",
+            },
+            status=HTTPStatus.FORBIDDEN,
         )
     if project.status != Project.STATUS_OPEN:
         return JsonResponse(
-            {"status": "error", "detail": "Проект уже закрыт."}, status=400
+            {"status": "error", "detail": "Проект уже закрыт."},
+            status=HTTPStatus.BAD_REQUEST,
         )
 
     project.status = Project.STATUS_CLOSED
@@ -125,23 +128,18 @@ def project_complete(request, project_id: int):
     return JsonResponse({"status": "ok", "project_status": Project.STATUS_CLOSED})
 
 
+@login_required
 @require_POST
 def project_toggle_participate(request, project_id: int):
     """Join or leave a project for the authenticated user."""
-    if not request.user.is_authenticated:
-        return JsonResponse(
-            {"status": "error", "detail": "Требуется авторизация."}, status=401
-        )
-
     project = get_object_or_404(Project, id=project_id)
-    if project.participants.filter(id=request.user.id).exists():
+    was_participant = project.participants.filter(id=request.user.id).exists()
+    if was_participant:
         project.participants.remove(request.user)
-        is_participant = False
     else:
         project.participants.add(request.user)
-        is_participant = True
 
-    return JsonResponse({"status": "ok", "participant": is_participant})
+    return JsonResponse({"status": "ok", "participant": not was_participant})
 
 
 @require_GET
@@ -150,24 +148,23 @@ def skills_autocomplete(request):
     q = request.GET.get("q", "").strip()
     skills = (
         Skill.objects.filter(name__istartswith=q)
-        .order_by("name")
-        .values("id", "name")[:10]
+        .values("id", "name")[:SKILLS_AUTOCOMPLETE_LIMIT]
     )
     return JsonResponse(list(skills), safe=False)
 
 
+@login_required
 @require_POST
 def project_skill_add(request, project_id: int):
     """Attach an existing or newly created skill to a project."""
-    if not request.user.is_authenticated:
-        return JsonResponse(
-            {"status": "error", "detail": "Требуется авторизация."}, status=401
-        )
-
     project = get_object_or_404(Project, id=project_id)
     if project.owner != request.user:
         return JsonResponse(
-            {"status": "error", "detail": "Доступ запрещён."}, status=403
+            {
+                "status": "error",
+                "detail": "Добавлять навыки может только автор проекта.",
+            },
+            status=HTTPStatus.FORBIDDEN,
         )
 
     payload = _parse_payload(request)
@@ -179,16 +176,23 @@ def project_skill_add(request, project_id: int):
             skill_pk = int(skill_id)
         except (TypeError, ValueError):
             return JsonResponse(
-                {"status": "error", "detail": "Некорректный skill_id."}, status=400
+                {
+                    "status": "error",
+                    "detail": "Некорректный skill_id.",
+                },
+                status=HTTPStatus.BAD_REQUEST,
             )
         skill = get_object_or_404(Skill, id=skill_pk)
         created = False
     elif raw_name is not None:
         name = str(raw_name).strip()
-        if not name or len(name) > 124:
+        if not name or len(name) > MAX_LENGTH_SKILL_NAME:
             return JsonResponse(
-                {"status": "error", "detail": "Некорректное название навыка."},
-                status=400,
+                {
+                    "status": "error",
+                    "detail": "Некорректное название навыка.",
+                },
+                status=HTTPStatus.BAD_REQUEST,
             )
         existing = Skill.objects.filter(name__iexact=name).first()
         if existing is not None:
@@ -199,7 +203,8 @@ def project_skill_add(request, project_id: int):
             created = True
     else:
         return JsonResponse(
-            {"status": "error", "detail": "Передайте skill_id или name."}, status=400
+            {"status": "error", "detail": "Передайте skill_id или name."},
+            status=HTTPStatus.BAD_REQUEST,
         )
 
     added = not project.skills.filter(id=skill.id).exists()
@@ -217,24 +222,25 @@ def project_skill_add(request, project_id: int):
     )
 
 
+@login_required
 @require_POST
 def project_skill_remove(request, project_id: int, skill_id: int):
     """Detach a skill from a project without deleting the skill record."""
-    if not request.user.is_authenticated:
-        return JsonResponse(
-            {"status": "error", "detail": "Требуется авторизация."}, status=401
-        )
-
     project = get_object_or_404(Project, id=project_id)
     if project.owner != request.user:
         return JsonResponse(
-            {"status": "error", "detail": "Доступ запрещён."}, status=403
+            {
+                "status": "error",
+                "detail": "Удалять навыки может только автор проекта.",
+            },
+            status=HTTPStatus.FORBIDDEN,
         )
 
     skill = get_object_or_404(Skill, id=skill_id)
     if not project.skills.filter(id=skill.id).exists():
         return JsonResponse(
-            {"status": "error", "detail": "Навык не найден у проекта."}, status=404
+            {"status": "error", "detail": "Навык не найден у проекта."},
+            status=HTTPStatus.NOT_FOUND,
         )
 
     project.skills.remove(skill)

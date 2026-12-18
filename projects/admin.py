@@ -9,7 +9,6 @@ class SkillAdmin(admin.ModelAdmin):
 
     list_display = ("id", "name")
     search_fields = ("name",)
-    ordering = ("name",)
 
 
 @admin.register(Project)
@@ -20,4 +19,4 @@ class ProjectAdmin(admin.ModelAdmin):
     list_filter = ("status", "created_at", "skills")
     search_fields = ("name", "description", "owner__email", "owner__name")
     filter_horizontal = ("participants", "skills")
-    ordering = ("-created_at", "-id")
+    ordering = ("-created_at", "name")
